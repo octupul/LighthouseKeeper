@@ -1,0 +1,34 @@
+name: Windows build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Build
+        shell: powershell
+        run: .\scripts\build.ps1
+      - name: Test without hardware
+        shell: powershell
+        run: .\scripts\test.ps1
+      - name: Package portable app
+        shell: powershell
+        run: .\scripts\package.ps1
+      - name: Upload portable build
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: LighthouseKeeper-windows-x64
+          path: dist
+          if-no-files-found: error

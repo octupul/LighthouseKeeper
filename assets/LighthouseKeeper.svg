@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-label="Lighthouse Keeper">
+  <rect width="64" height="64" rx="12" fill="#102238"/>
+  <path d="M23 23 7 17 7 32Z M41 23 57 17 57 32Z" fill="#FFD166"/>
+  <path d="M24 19 32 12 40 19Z" fill="#F4F8FC"/>
+  <path d="M26 22H38V31H26Z" fill="#67E8D0"/>
+  <path d="M26 33H38L42 52H22Z" fill="#F4F8FC"/>
+  <path d="M25 39H39L40 44H24Z" fill="#268D91"/>
+  <path d="M30 46H34V52H30Z" fill="#102238"/>
+  <path d="M20 53H44V57H20Z" fill="#F4F8FC"/>
+</svg>

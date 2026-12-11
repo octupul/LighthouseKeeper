@@ -1,0 +1,23 @@
+name: Bug report
+description: Report a camera, display, or tray-app issue.
+body:
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Expected and actual behavior
+      description: Include steps to reproduce and the selected display action.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Windows and hardware
+      description: Windows version, app version, camera/driver, AC or battery, and Modern Standby support.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant error log
+      description: Review for personal/device information first. Do not upload camera frames or complete settings files.
+      render: text
