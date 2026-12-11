@@ -5,7 +5,7 @@
 A small, local-only Windows tray app that uses webcam motion to keep a screen
 available when someone is nearby. After a configurable period without motion
 or keyboard/mouse input, it either **blacks out the screens** or **turns off the
-monitors**. Motion or input brings them back.
+monitors**. Motion or input brings them back when the camera remains active.
 
 Built for simple Home Assistant dashboard and kiosk-style setups on an existing
 Windows PC. No replacement OS, cloud service, installer, or Home Assistant
@@ -13,16 +13,16 @@ integration is needed. **This is not a secure kiosk or screen locker.**
 
 ## Requirements and getting started
 
-- Windows 10/11 **x64**, with .NET Framework 4.8 enabled (included with current
-  Windows installations). macOS, Linux and native ARM64 builds are not supported.
-- A webcam with a compatible DirectShow RGB video stream.
+- Windows 10/11 **x64** with Media Foundation. On Windows N editions, install
+  the Media Feature Pack. macOS, Linux and native ARM64 are not supported.
+- A webcam with a compatible Media Foundation video stream.
 - Camera access enabled for desktop apps in Windows privacy settings.
 
 Download `LighthouseKeeper-windows-x64.zip` from
 [Releases](https://github.com/octupul/LighthouseKeeper/releases), extract it,
 then run `LighthouseKeeper.exe` from a permanent folder. Or build from source
 using the commands below.
-No administrator access or additional application dependencies are required.
+No administrator access, .NET, or Rust installation is needed to run the app.
 
 Development builds are also available as artifacts from successful
 [Windows builds](https://github.com/octupul/LighthouseKeeper/actions/workflows/windows.yml).
@@ -36,7 +36,8 @@ Double-click the tray icon (possibly under the hidden-icons arrow), choose a
 camera and click **Save & apply**. The first available camera is selected on
 initial launch. Defaults are a **120-second timeout**, **2% motion threshold**
 and **blackout mode**. Closing Settings hides it to the tray; use **Exit** in
-the tray menu to stop the app.
+the tray menu to stop the app. Use `--paused` to launch without monitoring or
+`--tray` to launch without opening Settings.
 
 ## Choose what happens when inactive
 
@@ -61,23 +62,27 @@ This controls **all monitors**, not individual displays, and never sleeps the PC
 ## Settings and startup
 
 - **Inactivity timeout:** 10 to 86,400 seconds.
-- **Motion threshold:** percentage of changed pixels; lower is more sensitive.
+- **Motion threshold:** 0.1% to 100% changed pixels; lower is more sensitive.
   Detection requires two consecutive changed samples to reduce isolated noise.
 - **When inactive:** blackout or monitor-off; saved across restarts.
 - **Start in the tray when I sign in to Windows:** opt-in for new installations.
   Startup happens after sign-in, not before sign-in or as a Windows service.
 
-Existing Webcam Wake installations keep their camera, timeout, sensitivity,
-startup preference and blackout behavior. For compatibility, settings/error logs
-remain in `%LOCALAPPDATA%\WebcamWake` and startup uses the current user's registry
-value `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\WebcamWake`.
-The internal C# namespace and single-instance identifier also retain that name.
-An enabled startup entry is updated to the executable's current path on launch.
-Nothing is installed in the Windows Startup folder.
+Settings (`settings.json`) and error logs (`app.log`) are in
+`%LOCALAPPDATA%\LighthouseKeeperRust`. Startup uses the current user's
+`HKCU\Software\Microsoft\Windows\CurrentVersion\Run\LighthouseKeeperRust` value,
+not the Windows Startup folder.
 
-Keep the executable in place while startup is enabled. To uninstall, uncheck
-startup and **Save & apply**, then **Exit** and delete the extracted folder.
-Optionally remove `%LOCALAPPDATA%\WebcamWake` to remove settings and logs.
+Keep the executable in place while startup is enabled. Before moving it or
+replacing a prior Rust build, disable startup and **Save & apply**,
+then re-enable it from the new executable if desired. To uninstall, disable
+startup, **Exit**, and delete the extracted folder. Optionally remove
+`%LOCALAPPDATA%\LighthouseKeeperRust` to delete settings and logs.
+
+**Upgrading from [v0.1.0 (C#)](https://github.com/octupul/LighthouseKeeper/releases/tag/v0.1.0):**
+disable startup in the old version and exit it before launching Rust. The
+new version does not migrate or overwrite the old `%LOCALAPPDATA%\WebcamWake`
+settings or sign-in entry. Choose your preferences again in Settings.
 
 ## Windows power behavior and limitations
 
@@ -126,45 +131,63 @@ On a camera/control error, monitoring pauses and normal Windows power behavior
 resumes. Open Settings for the error or check `app.log` in the settings folder.
 Fix the issue, then choose **Resume monitoring** or **Save & apply**.
 
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph worker["Camera thread"]
+        camera["Webcam via Media Foundation (nokhwa)"] --> sample["64 x 48 grayscale sampling"]
+    end
+    subgraph main["Win32 message loop"]
+        tray["Tray and settings"] --> policy["Motion detector and idle policy"]
+        input["Keyboard / mouse activity"] --> policy
+        policy --> display["Blackout overlays or monitor power"]
+        tray --> preferences["Local JSON settings and sign-in entry"]
+    end
+    tray -->|list / start / stop| camera
+    sample -->|bounded channel: one pending sample| policy
+    camera -->|device and error events| tray
+```
+
+The camera thread keeps driver calls off the Win32 message loop. A stalled
+camera cannot block the UI from clearing overlays or attempting display
+recovery. The app tries NV12, YUY2 and BGR near 640 x 480. Frames stay in memory;
+only the downsampled grayscale data reaches the main thread. The motion and
+timing logic is platform-independent; the tray, camera and power backends
+are Windows-specific.
+
 ## Build, test and package
 
-The app is written in C# using Windows Forms and built-in Windows APIs, with no
-NuGet dependencies. Windows PowerShell 5.1 and the .NET Framework x64 C# compiler
-are sufficient; the modern .NET SDK is not required.
-
-From a checkout, run:
+Install stable Rust using the [Windows MSVC setup](https://rust-lang.github.io/rustup/installation/windows-msvc.html)
+with the Microsoft C++ build tools and Windows SDK. Run from the repository root:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build.ps1
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\test.ps1
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+cargo build --release --locked --target x86_64-pc-windows-msvc
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\package.ps1
 ```
 
-The executable is `bin\LighthouseKeeper.exe`. The portable ZIP and SHA-256
-checksum are written to `dist`. The ZIP contains the executable, README,
-license and icon artwork, never local settings, logs, camera data or test
-executables.
+The executable is `target\x86_64-pc-windows-msvc\release\LighthouseKeeper.exe`.
+The portable ZIP and SHA-256 checksum are written to `dist`. The ZIP contains
+the executable, README, license and icon artwork, never local settings, logs,
+camera data or test executables.
 
-Default tests use synthetic motion/timing data, settings round trips and a fake
-display backend. They exercise both display actions and failure recovery
-**without using a webcam, changing startup settings or turning off displays**.
-GitHub Actions runs those checks and packages an artifact on pushes to `main`
+Default tests cover synthetic motion and timing, settings persistence and
+startup path quoting **without a webcam, display changes or registry writes**.
+GitHub Actions runs these checks and packages an artifact on pushes to `main`
 and pull requests.
 
-Optional interactive checks require an unlocked Windows desktop. Exit the tray
-app first so it does not compete for the camera:
+For an optional camera-only check, exit the tray app and other camera apps first:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\test.ps1 -Camera
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\test.ps1 -Blackout
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\test.ps1 -ScreenSaver
+cargo run --locked --example camera_probe
 ```
 
-`-Camera` opens/releases the first camera twice. `-Blackout` additionally covers
-the screens for 15 seconds and confirms frames keep arriving. `-ScreenSaver`
-checks temporary suppression and restoration. None records images. These
-checks do not prove physical monitor-off compatibility; test that mode manually
-on the intended hardware with keyboard/mouse available to restore the display.
+The probe reads 15 frames from the first camera, without saving images or
+changing display state. To check real motion wake or physical monitor-off,
+test on the intended hardware with a keyboard or mouse ready to wake the display.
 
 ## Contributing and license
 
